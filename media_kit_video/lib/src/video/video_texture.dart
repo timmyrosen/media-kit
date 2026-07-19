@@ -166,6 +166,7 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
   final _subtitleViewKey = GlobalKey<SubtitleViewState>();
   final _wakelock = Wakelock();
   final _subscriptions = <StreamSubscription>[];
+  final _pipSubscriptions = <StreamSubscription>[];
   late int? _width = widget.controller.player.state.width;
   late int? _height = widget.controller.player.state.height;
   late bool _visible = (_width ?? 0) > 0 && (_height ?? 0) > 0;
@@ -175,6 +176,8 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
   StreamSubscription<PipEvent>? _pipEventSubscription;
   bool _pipAttached = false;
   bool _pipAttachInFlight = false;
+  bool _pipActive = false;
+  bool _isDisposed = false;
   // Public API:
   bool isFullscreen() {
     return media_kit_video_controls.isFullscreen(_contextNotifier.value!);
@@ -261,6 +264,21 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
   void didUpdateWidget(Video oldWidget) {
     super.didUpdateWidget(oldWidget);
 
+    if (oldWidget.pip == null && widget.pip != null) {
+      unawaited(_initPictureInPicture());
+    } else if (oldWidget.pip != null && widget.pip == null) {
+      unawaited(widget.controller.pictureInPicture.stop());
+      _pipAttached = false;
+    } else if (_pipAttached &&
+        oldWidget.pip?.autoEnter != widget.pip?.autoEnter) {
+      unawaited(
+        widget.controller.pictureInPicture.setAutoEnter(
+          enabled: widget.pip!.autoEnter,
+        ),
+      );
+    }
+    _updatePictureInPictureSourceRect();
+
     final currentParams = videoViewParametersNotifier.value;
 
     final newParams = currentParams.copyWith(
@@ -319,6 +337,12 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
       }
     }
     super.didChangeAppLifecycleState(state);
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    _updatePictureInPictureSourceRect();
   }
 
   @override
@@ -393,6 +417,13 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
     }
     final player = widget.controller.player;
     _pipEventSubscription = pipController.events.listen((event) {
+      if (event is PipWillStart || event is PipDidStart) {
+        _pipActive = true;
+      } else if (event is PipDidStop ||
+          event is PipClosed ||
+          event is PipFailed) {
+        _pipActive = false;
+      }
       widget.onPipEvent?.call(event);
       if (event is PipSetPlaying) {
         if (event.playing) {
@@ -406,7 +437,8 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
         // doesn't get a negative position back via setMetadata.
         final cur = player.state.position;
         final dur = player.state.duration;
-        final target = cur + Duration(milliseconds: (event.seconds * 1000).round());
+        final target =
+            cur + Duration(milliseconds: (event.seconds * 1000).round());
         final clamped = target < Duration.zero
             ? Duration.zero
             : (dur > Duration.zero && target > dur ? dur : target);
@@ -414,22 +446,25 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
       } else if (event is PipClosed) {
         player.pause();
       }
+      if (_isDisposed && !_pipActive) {
+        _disposePictureInPictureResources();
+      }
     });
     // FLTR-20042 — push duration/position/playing so the iOS PiP delegate
     // can return a real CMTimeRange (pause button + functional progress
     // bar + enabled skip controls). Without these calls the system falls
     // back to live-stream UI (stop button, ±∞ range, "LIVE" overlay).
-    _subscriptions.add(
+    _pipSubscriptions.add(
       player.stream.duration.listen((d) {
         pipController.setMetadata(duration: d);
       }),
     );
-    _subscriptions.add(
+    _pipSubscriptions.add(
       player.stream.position.listen((p) {
         pipController.setMetadata(position: p);
       }),
     );
-    _subscriptions.add(
+    _pipSubscriptions.add(
       player.stream.playing.listen((p) {
         pipController.setMetadata(isPlaying: p);
       }),
@@ -461,21 +496,47 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
         startImmediately: config.startImmediately,
       );
       _pipAttached = true;
+      _updatePictureInPictureSourceRect();
     } finally {
       _pipAttachInFlight = false;
     }
   }
 
+  void _updatePictureInPictureSourceRect() {
+    if (!_pipAttached) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_pipAttached) return;
+      final renderObject = context.findRenderObject();
+      if (renderObject is! RenderBox || !renderObject.hasSize) return;
+
+      final pixelRatio = View.of(context).devicePixelRatio;
+      final origin = renderObject.localToGlobal(Offset.zero);
+      final logicalRect = origin & renderObject.size;
+      unawaited(
+        widget.controller.pictureInPicture.setSourceRect(
+          Rect.fromLTRB(
+            logicalRect.left * pixelRatio,
+            logicalRect.top * pixelRatio,
+            logicalRect.right * pixelRatio,
+            logicalRect.bottom * pixelRatio,
+          ),
+        ),
+      );
+    });
+  }
+
   @override
   void dispose() {
+    _isDisposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _wakelock.disable();
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
-    _pipEventSubscription?.cancel();
-    if (_pipAttached) {
-      widget.controller.pictureInPicture.stop();
+    _subscriptions.clear();
+    if (!_pipActive) {
+      _disposePictureInPictureResources();
     }
     if (_disposeNotifiers) {
       videoViewParametersNotifier.dispose();
@@ -484,6 +545,19 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
     }
 
     super.dispose();
+  }
+
+  void _disposePictureInPictureResources() {
+    for (final subscription in _pipSubscriptions) {
+      subscription.cancel();
+    }
+    _pipSubscriptions.clear();
+    _pipEventSubscription?.cancel();
+    _pipEventSubscription = null;
+    if (_pipAttached) {
+      widget.controller.pictureInPicture.stop();
+      _pipAttached = false;
+    }
   }
 
   void refreshView() {}

@@ -11,6 +11,7 @@ import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.content.ComponentCallbacks;
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.os.Build;
 import android.util.Log;
 import android.util.Rational;
@@ -52,6 +53,8 @@ final class MediaKitPictureInPictureManager {
     private boolean autoEnter = false;
     private int preferredWidth = 16;
     private int preferredHeight = 9;
+    @Nullable
+    private Rect sourceRect;
 
     // Last PiP mode dispatched to Dart, used to de-duplicate transitions that
     // can arrive from more than one source (ComponentActivity listener and the
@@ -123,6 +126,9 @@ final class MediaKitPictureInPictureManager {
             return;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (autoEnter) {
+                dispatchEvent("willStart", null);
+            }
             // API 31+ relies on setAutoEnterEnabled(); avoid entering twice.
             return;
         }
@@ -158,11 +164,29 @@ final class MediaKitPictureInPictureManager {
                 handleStart(call, result);
                 break;
             }
+            case "enter": {
+                enterPictureInPictureNow();
+                result.success(null);
+                break;
+            }
+            case "setSourceRect": {
+                final Number left = call.argument("left");
+                final Number top = call.argument("top");
+                final Number right = call.argument("right");
+                final Number bottom = call.argument("bottom");
+                sourceRect = left != null && top != null && right != null && bottom != null
+                        ? new Rect(left.intValue(), top.intValue(), right.intValue(), bottom.intValue())
+                        : null;
+                applyAutoEnter();
+                result.success(null);
+                break;
+            }
             case "stop": {
                 // Android has no programmatic way to leave PiP; the system
                 // handles it when the user restores the app. We clear local
                 // state so subsequent start() re-arms listeners.
                 autoEnter = false;
+                sourceRect = null;
                 applyAutoEnter();
                 result.success(null);
                 break;
@@ -220,11 +244,14 @@ final class MediaKitPictureInPictureManager {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
-                final PictureInPictureParams params = new PictureInPictureParams.Builder()
+                final PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
                         .setAspectRatio(buildAspectRatio())
                         .setAutoEnterEnabled(autoEnter)
-                        .build();
-                activity.setPictureInPictureParams(params);
+                    .setSeamlessResizeEnabled(false);
+                if (sourceRect != null) {
+                    builder.setSourceRectHint(sourceRect);
+                }
+                activity.setPictureInPictureParams(builder.build());
             } catch (Throwable t) {
                 Log.w(TAG, "Failed to set PictureInPictureParams: " + t.getMessage());
             }
@@ -237,9 +264,15 @@ final class MediaKitPictureInPictureManager {
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                final PictureInPictureParams params = new PictureInPictureParams.Builder()
-                        .setAspectRatio(buildAspectRatio())
-                        .build();
+                final PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
+                    .setAspectRatio(buildAspectRatio());
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    builder.setSeamlessResizeEnabled(false);
+                }
+                if (sourceRect != null) {
+                    builder.setSourceRectHint(sourceRect);
+                }
+                final PictureInPictureParams params = builder.build();
                 dispatchEvent("willStart", null);
                 final boolean ok = activity.enterPictureInPictureMode(params);
                 if (!ok) {

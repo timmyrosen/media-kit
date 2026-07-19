@@ -63,7 +63,11 @@ public class OpenGLHelpers {
 
     let attrs =
       [
-        kCVPixelBufferMetalCompatibilityKey: true
+        kCVPixelBufferOpenGLCompatibilityKey: true,
+        kCVPixelBufferMetalCompatibilityKey: true,
+        kCVPixelBufferIOSurfacePropertiesKey: [:],
+        kCVPixelBufferCGImageCompatibilityKey: true,
+        kCVPixelBufferCGBitmapContextCompatibilityKey: true,
       ] as CFDictionary
 
     let cvret: CVReturn = CVPixelBufferCreate(

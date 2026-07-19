@@ -29,7 +29,7 @@ public class MediaKitVideoPlugin: NSObject, FlutterPlugin {
     )
     registrar.addMethodCallDelegate(instance, channel: channel)
 
-    #if canImport(Flutter)
+    #if canImport(Flutter) || canImport(FlutterMacOS)
       instance.pipPlugin = MediaKitPictureInPicturePlugin(
         registrar: registrar,
         outputManager: instance.videoOutputManager
@@ -40,7 +40,7 @@ public class MediaKitVideoPlugin: NSObject, FlutterPlugin {
   private let channel: FlutterMethodChannel
   private let videoOutputManager: VideoOutputManager
   private let utils: UtilsProtocol?
-  #if canImport(Flutter)
+  #if canImport(Flutter) || canImport(FlutterMacOS)
     private var pipPlugin: MediaKitPictureInPicturePlugin?
   #endif
 

@@ -122,6 +122,15 @@
       }
     }
 
+    func enter() {
+      startRequested = true
+      if firstFrameEnqueued {
+        DispatchQueue.main.async { [weak self] in
+          self?.attemptStart()
+        }
+      }
+    }
+
     func stop() {
       if let controller = pipController, controller.isPictureInPictureActive {
         DispatchQueue.main.async { controller.stopPictureInPicture() }

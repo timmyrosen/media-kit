@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit_video/src/picture_in_picture/pip_event.dart';
 import 'package:media_kit_video/src/picture_in_picture/picture_in_picture_android.dart';
 import 'package:media_kit_video/src/picture_in_picture/picture_in_picture_ios.dart';
+import 'package:media_kit_video/src/picture_in_picture/picture_in_picture_macos.dart';
 import 'package:media_kit_video/src/picture_in_picture/picture_in_picture_noop.dart';
 
 /// Platform-agnostic Picture-in-Picture controller exposed on
@@ -27,6 +28,7 @@ abstract class PictureInPictureController {
   /// implementation whose [isSupported] resolves to `false`.
   factory PictureInPictureController.platform() {
     if (Platform.isIOS) return PictureInPictureIOS();
+    if (Platform.isMacOS) return PictureInPictureMacOS();
     if (Platform.isAndroid) return PictureInPictureAndroid();
     return const PictureInPictureNoop();
   }
@@ -57,6 +59,12 @@ abstract class PictureInPictureController {
     bool autoEnter = true,
     bool startImmediately = false,
   });
+
+  /// Enters Picture-in-Picture using the currently attached video output.
+  Future<void> enter();
+
+  /// Updates the on-screen video bounds used for the platform transition.
+  Future<void> setSourceRect(Rect? rect);
 
   /// Stops any active Picture-in-Picture session and releases platform
   /// resources.

@@ -67,6 +67,20 @@ class PictureInPictureIOS implements PictureInPictureController {
   }
 
   @override
+  Future<void> enter() async {
+    try {
+      await _method.invokeMethod<void>('enter');
+    } on MissingPluginException {
+      // no-op
+    }
+  }
+
+  @override
+  Future<void> setSourceRect(Rect? rect) async {
+    // iOS animates from the hosted AVSampleBufferDisplayLayer.
+  }
+
+  @override
   Future<void> stop() async {
     try {
       await _method.invokeMethod<void>('stop');

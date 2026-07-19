@@ -72,6 +72,31 @@ class PictureInPictureAndroid implements PictureInPictureController {
   }
 
   @override
+  Future<void> enter() async {
+    try {
+      await _method.invokeMethod<void>('enter');
+    } on MissingPluginException {
+      // no-op
+    }
+  }
+
+  @override
+  Future<void> setSourceRect(Rect? rect) async {
+    try {
+      await _method.invokeMethod<void>('setSourceRect', <String, dynamic>{
+        if (rect != null) ...{
+          'left': rect.left.round(),
+          'top': rect.top.round(),
+          'right': rect.right.round(),
+          'bottom': rect.bottom.round(),
+        },
+      });
+    } on MissingPluginException {
+      // no-op
+    }
+  }
+
+  @override
   Future<void> stop() async {
     try {
       await _method.invokeMethod<void>('stop');

@@ -19,6 +19,10 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
     objects: [],
     skipCheckArgs: true
   )
+  private var pipPixelBuffer: CVPixelBuffer?
+  #if DEBUG
+    private var didLogPipPixelRange = false
+  #endif
 
   public var onFrameRendered: ((CVPixelBuffer) -> Void)?
 
@@ -129,6 +133,7 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
   private func createPixelBuffer(_ size: CGSize) {
     disposePixelBuffer()
+    pipPixelBuffer = OpenGLHelpers.createPixelBuffer(size)
 
     textureContexts.reinit(
       objects: [
@@ -154,6 +159,7 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
   private func disposePixelBuffer() {
     textureContexts.reinit(objects: [], skipCheckArgs: true)
+    pipPixelBuffer = nil
   }
 
   public func render(_ size: CGSize) {
@@ -189,10 +195,85 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
     glFlush()
 
-    textureContexts.pushAsReady(textureContext!)
+    if let onFrameRendered, let pipPixelBuffer {
+      glBindFramebuffer(
+        GLenum(GL_READ_FRAMEBUFFER),
+        textureContext!.frameBuffer
+      )
+      glReadBuffer(GLenum(GL_COLOR_ATTACHMENT0))
+      CVPixelBufferLockBaseAddress(pipPixelBuffer, [])
+      if let baseAddress = CVPixelBufferGetBaseAddress(pipPixelBuffer) {
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pipPixelBuffer)
+        glPixelStorei(GLenum(GL_PACK_ALIGNMENT), 4)
+        glPixelStorei(
+          GLenum(GL_PACK_ROW_LENGTH),
+          GLint(bytesPerRow / MemoryLayout<UInt32>.size)
+        )
+        glReadPixels(
+          0,
+          0,
+          GLsizei(size.width),
+          GLsizei(size.height),
+          GLenum(GL_BGRA),
+          GLenum(GL_UNSIGNED_INT_8_8_8_8_REV),
+          baseAddress
+        )
+        glPixelStorei(GLenum(GL_PACK_ROW_LENGTH), 0)
+        #if DEBUG
+          if !didLogPipPixelRange {
+            logPipPixelRange(
+              baseAddress: baseAddress,
+              width: Int(size.width),
+              height: Int(size.height),
+              bytesPerRow: bytesPerRow
+            )
+            didLogPipPixelRange = true
+          }
+        #endif
+      }
+      CVPixelBufferUnlockBaseAddress(pipPixelBuffer, [])
+      CVBufferSetAttachment(
+        pipPixelBuffer,
+        "MediaKitVideoOpenGLReadbackIsBottomUp" as CFString,
+        kCFBooleanTrue,
+        .shouldNotPropagate
+      )
+      onFrameRendered(pipPixelBuffer)
+    }
 
-    onFrameRendered?(textureContext!.pixelBuffer)
+    textureContexts.pushAsReady(textureContext!)
   }
+
+  #if DEBUG
+    private func logPipPixelRange(
+      baseAddress: UnsafeMutableRawPointer,
+      width: Int,
+      height: Int,
+      bytesPerRow: Int
+    ) {
+      let bytes = baseAddress.assumingMemoryBound(to: UInt8.self)
+      var minimum = [UInt8](repeating: 255, count: 4)
+      var maximum = [UInt8](repeating: 0, count: 4)
+      let horizontalStep = max(1, width / 32)
+      let verticalStep = max(1, height / 18)
+      for row in stride(from: 0, to: height, by: verticalStep) {
+        for column in stride(from: 0, to: width, by: horizontalStep) {
+          let offset = row * bytesPerRow + column * 4
+          for channel in 0..<4 {
+            minimum[channel] = min(minimum[channel], bytes[offset + channel])
+            maximum[channel] = max(maximum[channel], bytes[offset + channel])
+          }
+        }
+      }
+      NSLog(
+        "MediaKitPiP: framebuffer BGRA range min=%@ max=%@ size=%dx%d",
+        minimum.description,
+        maximum.description,
+        width,
+        height
+      )
+    }
+  #endif
 
   static private func getProcAddress(
     _ ctx: UnsafeMutableRawPointer?,
