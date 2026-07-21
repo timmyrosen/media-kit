@@ -106,6 +106,7 @@ class PictureInPictureIOS implements PictureInPictureController {
     Duration? duration,
     Duration? position,
     bool? isPlaying,
+    bool? isLive,
   }) async {
     try {
       await _method.invokeMethod<void>(
@@ -114,6 +115,7 @@ class PictureInPictureIOS implements PictureInPictureController {
           if (duration != null) 'durationMs': duration.inMilliseconds,
           if (position != null) 'positionMs': position.inMilliseconds,
           if (isPlaying != null) 'isPlaying': isPlaying,
+          if (isLive != null) 'isLive': isLive,
         },
       );
     } on MissingPluginException {

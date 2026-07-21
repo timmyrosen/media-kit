@@ -450,10 +450,7 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
         _disposePictureInPictureResources();
       }
     });
-    // FLTR-20042 — push duration/position/playing so the iOS PiP delegate
-    // can return a real CMTimeRange (pause button + functional progress
-    // bar + enabled skip controls). Without these calls the system falls
-    // back to live-stream UI (stop button, ±∞ range, "LIVE" overlay).
+    // Keep playback metadata synchronized for the iOS PiP delegate.
     _pipSubscriptions.add(
       player.stream.duration.listen((d) {
         pipController.setMetadata(duration: d);
@@ -494,6 +491,12 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
         videoSize: size,
         autoEnter: config.autoEnter,
         startImmediately: config.startImmediately,
+      );
+      await pipController.setMetadata(
+        duration: player.state.duration,
+        position: player.state.position,
+        isPlaying: player.state.playing,
+        isLive: config.isLive,
       );
       _pipAttached = true;
       _updatePictureInPictureSourceRect();

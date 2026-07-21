@@ -104,7 +104,13 @@
           let dur = (args["durationMs"] as? NSNumber)?.int64Value
           let pos = (args["positionMs"] as? NSNumber)?.int64Value
           let playing = args["isPlaying"] as? Bool
-          controller.setMetadata(durationMs: dur, positionMs: pos, isPlaying: playing)
+          let isLive = args["isLive"] as? Bool
+          controller.setMetadata(
+            durationMs: dur,
+            positionMs: pos,
+            isPlaying: playing,
+            isLive: isLive
+          )
         }
         result(nil)
       default:

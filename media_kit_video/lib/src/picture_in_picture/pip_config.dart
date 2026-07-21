@@ -32,10 +32,17 @@ class PipConfig {
   /// When `null`, the video's intrinsic size (reported by the player) is used.
   final Size? preferredSize;
 
+  /// Whether playback is a linear live stream with no seekable timeline.
+  ///
+  /// On iOS this selects AVKit's live PiP presentation. Seekable live
+  /// archives and time-shift playback should pass `false`.
+  final bool isLive;
+
   const PipConfig({
     this.autoEnter = true,
     this.startImmediately = false,
     this.preferredSize,
+    this.isLive = false,
   });
 
   @override
@@ -44,8 +51,14 @@ class PipConfig {
       (other is PipConfig &&
           other.autoEnter == autoEnter &&
           other.startImmediately == startImmediately &&
-          other.preferredSize == preferredSize);
+          other.preferredSize == preferredSize &&
+          other.isLive == isLive);
 
   @override
-  int get hashCode => Object.hash(autoEnter, startImmediately, preferredSize);
+  int get hashCode => Object.hash(
+        autoEnter,
+        startImmediately,
+        preferredSize,
+        isLive,
+      );
 }

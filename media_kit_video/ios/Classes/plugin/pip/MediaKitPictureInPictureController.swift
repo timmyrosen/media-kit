@@ -28,11 +28,10 @@
     private var firstFrameEnqueued: Bool = false
     private var startAttempts: Int = 0
     private var didRestoreInterface: Bool = false
-    // FLTR-20042 — playback delegate state pushed from Dart via setMetadata.
-    // Without these the time range falls back to ±∞ which iOS renders as
-    // "LIVE" with stop button + greyed-out skip controls.
+    // Playback delegate state pushed from Dart via setMetadata.
     private var contentDurationMs: Int64 = 0
     private var contentPositionMs: Int64 = 0
+    private var isLiveContent: Bool = false
 
     init(
       hostView: UIView,
@@ -52,27 +51,9 @@
       displayLayer.backgroundColor = UIColor.clear.cgColor
       hostView.layer.insertSublayer(displayLayer, at: 0)
 
-      NotificationCenter.default.addObserver(
-        self,
-        selector: #selector(appDidBecomeActive),
-        name: UIApplication.didBecomeActiveNotification,
-        object: nil
-      )
     }
 
-    deinit {
-      NotificationCenter.default.removeObserver(self)
-      teardown()
-    }
-
-    @objc private func appDidBecomeActive() {
-      guard let controller = pipController,
-        controller.isPictureInPictureActive
-      else { return }
-      DispatchQueue.main.async {
-        controller.stopPictureInPicture()
-      }
-    }
+    deinit { teardown() }
 
     var isActive: Bool {
       return pipController?.isPictureInPictureActive ?? false
@@ -271,12 +252,12 @@
     func pictureInPictureControllerTimeRangeForPlayback(
       _ pipController: AVPictureInPictureController
     ) -> CMTimeRange {
-      // FLTR-20042 — return a real range for VOD so the PiP UI shows
-      // pause (not stop) + enabled skip controls + correct progress bar.
-      // Falls back to ±∞ (live-stream mode) when duration is unknown.
-      guard contentDurationMs > 0 else {
+      // Linear live content uses AVKit's infinite range. All other content
+      // uses a finite timeline once duration metadata is available.
+      if isLiveContent {
         return CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
       }
+      guard contentDurationMs > 0 else { return .zero }
       // Recipe from Apple's AVKit docs: anchor start at host clock minus
       // current position so the system can extrapolate position between
       // metadata pushes; this keeps the progress bar moving smoothly
@@ -319,10 +300,16 @@
   // method-channel handler in MediaKitPictureInPicturePlugin.
   @available(iOS 15.0, *)
   extension MediaKitPictureInPictureController {
-    func setMetadata(durationMs: Int64?, positionMs: Int64?, isPlaying: Bool?) {
+    func setMetadata(
+      durationMs: Int64?,
+      positionMs: Int64?,
+      isPlaying: Bool?,
+      isLive: Bool?
+    ) {
       if let d = durationMs { contentDurationMs = d }
       if let p = positionMs { contentPositionMs = p }
       if let playing = isPlaying { isPlayingState = playing }
+      if let live = isLive { isLiveContent = live }
       // Nudge AVKit to re-query the delegate methods (otherwise stale
       // state can be cached for up to a second after metadata changes).
       pipController?.invalidatePlaybackState()

@@ -44,6 +44,7 @@ class PictureInPictureNoop implements PictureInPictureController {
     Duration? duration,
     Duration? position,
     bool? isPlaying,
+    bool? isLive,
   }) async {}
 
   @override

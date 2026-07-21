@@ -122,6 +122,7 @@ class PictureInPictureAndroid implements PictureInPictureController {
     Duration? duration,
     Duration? position,
     bool? isPlaying,
+    bool? isLive,
   }) async {
     // Android's system PiP doesn't use a playback delegate — pause/skip
     // controls live entirely on the framework side via
