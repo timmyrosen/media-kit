@@ -17,6 +17,7 @@ import 'package:media_kit_video/media_kit_video_controls/media_kit_video_control
 import 'package:media_kit_video/src/utils/dispose_safe_notifer.dart';
 
 import 'package:media_kit_video/src/utils/wakelock.dart';
+import 'package:media_kit_video/src/utils/video_callback_lifecycle.dart';
 import 'package:media_kit_video/src/video_view_parameters.dart';
 import 'package:media_kit_video/src/video_controller/video_controller.dart';
 import 'package:media_kit_video/src/video_controller/platform_video_controller.dart';
@@ -175,7 +176,8 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
 
   StreamSubscription<PipEvent>? _pipEventSubscription;
   bool _pipAttached = false;
-  bool _pipAttachInFlight = false;
+  final PictureInPictureAttachment _pipAttachment =
+      PictureInPictureAttachment();
   bool _pipActive = false;
   bool _isDisposed = false;
   // Public API:
@@ -319,6 +321,9 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && !_isDisposed) {
+      _maybeAttachPictureInPicture();
+    }
     if (widget.pauseUponEnteringBackgroundMode) {
       if ([
         AppLifecycleState.paused,
@@ -470,39 +475,44 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
   }
 
   Future<void> _maybeAttachPictureInPicture() async {
-    if (_pipAttached || _pipAttachInFlight) return;
+    if (!mounted || _isDisposed || _pipAttached) return;
     final config = widget.pip;
     if (config == null) return;
-    final player = widget.controller.player;
+    final controller = widget.controller;
+    final player = controller.player;
     final width = player.state.width ?? 0;
     final height = player.state.height ?? 0;
     if (width <= 0 || height <= 0) return;
-
-    final pipController = widget.controller.pictureInPicture;
-    if (!await pipController.isSupported()) return;
-
-    _pipAttachInFlight = true;
-    try {
-      final handle = await player.handle;
-      final size =
-          config.preferredSize ?? Size(width.toDouble(), height.toDouble());
-      await pipController.start(
-        handle: handle,
-        videoSize: size,
-        autoEnter: config.autoEnter,
-        startImmediately: config.startImmediately,
-      );
-      await pipController.setMetadata(
-        duration: player.state.duration,
-        position: player.state.position,
-        isPlaying: player.state.playing,
-        isLive: config.isLive,
-      );
-      _pipAttached = true;
-      _updatePictureInPictureSourceRect();
-    } finally {
-      _pipAttachInFlight = false;
-    }
+    final pipController = controller.pictureInPicture;
+    bool isCurrent() =>
+        mounted &&
+        !_isDisposed &&
+        identical(widget.controller, controller) &&
+        identical(widget.pip, config);
+    final bool attached = await _pipAttachment.attach(
+      isCurrent: isCurrent,
+      isSupported: pipController.isSupported,
+      start: () async {
+        final handle = await player.handle;
+        if (!isCurrent()) return false;
+        await pipController.start(
+            handle: handle,
+            videoSize: config.preferredSize ??
+                Size(width.toDouble(), height.toDouble()),
+            autoEnter: config.autoEnter,
+            startImmediately: config.startImmediately);
+        return true;
+      },
+      stopStale: pipController.stop,
+      updateMetadata: () => pipController.setMetadata(
+          duration: player.state.duration,
+          position: player.state.position,
+          isPlaying: player.state.playing,
+          isLive: config.isLive),
+    );
+    if (!attached || !isCurrent()) return;
+    _pipAttached = true;
+    _updatePictureInPictureSourceRect();
   }
 
   void _updatePictureInPictureSourceRect() {
